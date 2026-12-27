@@ -15,6 +15,12 @@ A provider package for [Prism](https://github.com/Goldenfreddy0703/repository.pr
 2. In Prism go to Tools > Providers > Manage Provider Packages > Install Package > Browse and pick the zip.
 3. Make sure `ARCHIVEORG` and `ARCHIVEORG_DIRECT` are enabled in the provider list.
 
+## Fallback mode
+
+By default archiveScrapers only steps in when nothing else works. Both providers wait until every other provider (a4kScrapers, cloud, direct and so on) has finished. If any of them found a source that survives your Prism filters, archive.org is skipped and never appears in the source list. If they found nothing, archive.org is searched and its results are shown.
+
+To always search archive.org alongside the other providers, set `FALLBACK_ONLY = False` near the top of `providerModules/archiveScrapers/core.py`. Prism sorts by your own sort settings, so a provider can't force its results to the bottom of the list.
+
 ## How it works
 
 - Searches archive.org's `advancedsearch` API (movies mediatype, most downloaded first) for the title and any aliases.
@@ -36,7 +42,7 @@ providerModules/archiveScrapers/core.py     shared search and matching code
 ## Building the zip
 
 ```
-zip -r archiveScrapers-1.1.0.zip meta.json README.md LICENSE providers providerModules
+zip -r archiveScrapers-1.2.0.zip meta.json README.md LICENSE providers providerModules
 ```
 
 ## License

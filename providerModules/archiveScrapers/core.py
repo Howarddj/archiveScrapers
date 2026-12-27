@@ -18,6 +18,7 @@ Torrent result rows follow the a4kScrapers/Seren contract:
 
 import os
 import re
+import sys
 import threading
 import time
 import unicodedata
@@ -45,6 +46,13 @@ MAX_METADATA = 20         # items we inspect in detail
 WORKERS = 8
 REQUEST_TIMEOUT = 12
 TOTAL_BUDGET = 25         # seconds, whole scrape
+
+# Fallback mode: wait for every other provider to finish, and only search
+# archive.org when they found nothing playable (after the user's filters).
+# Set to False to always search, alongside the other providers.
+FALLBACK_ONLY = True
+MAX_WAIT = 90             # seconds, upper bound on waiting for other providers
+PROVIDER_PREFIX = "archiveorg"
 
 USER_AGENT = "Mozilla/5.0 (Kodi) archiveScrapers/1.0"
 
@@ -187,6 +195,8 @@ class ArchiveSources(object):
     def movie(self, title, year, imdb=None, simple_info=None, info=None, **kwargs):
         self._start()
         try:
+            if self._defer_to_others():
+                return []
             return self._movie(title, year, simple_info or {})
         except Exception as e:
             log("movie scrape failed: %s" % e, "error")
@@ -195,10 +205,82 @@ class ArchiveSources(object):
     def episode(self, simple_info, all_info=None, **kwargs):
         self._start()
         try:
+            if self._defer_to_others():
+                return []
             return self._episode(simple_info or {}, all_info or {})
         except Exception as e:
             log("episode scrape failed: %s" % e, "error")
             return []
+
+    # ---- fallback mode -----------------------------------------------------
+    def _prism_owner(self):
+        """Find the Prism/Seren sources object that is running this provider.
+
+        Providers are called from `_get_provider_sources(self, ...)`, so the
+        object holding the shared results is `self` in one of our caller frames.
+        """
+        frame = sys._getframe(1)
+        while frame is not None:
+            owner = frame.f_locals.get("self")
+            if owner is not None and owner is not self and \
+                    hasattr(owner, "sources_information") and hasattr(owner, "running_providers"):
+                return owner
+            frame = frame.f_back
+        return None
+
+    @staticmethod
+    def _is_ours(source):
+        for key in ("scraper", "provider"):
+            if str(source.get(key, "")).lower().startswith(PROVIDER_PREFIX):
+                return True
+        return False
+
+    def _others_found(self, owner):
+        """True when another provider produced something the user would see."""
+        info = owner.sources_information
+        groups = (
+            list(info.get("torrentCacheSources", {}).values()),
+            list(info.get("hosterSources", {}).values()),
+            list(info.get("cloudFiles", [])),
+            list(info.get("adaptiveSources", [])),
+            list(info.get("directSources", [])),
+        )
+        theirs = [src for group in groups for src in group
+                  if isinstance(src, dict) and not self._is_ours(src)]
+        if not theirs:
+            return False
+        sorter = getattr(owner, "source_sorter", None)
+        if sorter is not None and hasattr(sorter, "filter_sources"):
+            try:
+                # only count what survives the user's quality / size / tag filters
+                return len(sorter.filter_sources(theirs)) > 0
+            except Exception as e:
+                log("could not apply filters, counting all sources: %s" % e, "warning")
+        return True
+
+    def _defer_to_others(self):
+        """Wait for the other providers; True means they found sources, so stay out."""
+        if not FALLBACK_ONLY:
+            return False
+        owner = self._prism_owner()
+        if owner is None:
+            return False  # not running under Prism: just scrape
+        remaining_of = lambda: [str(r) for r in
+                                owner.sources_information["statistics"]["remainingProviders"]
+                                if not str(r).lower().startswith(PROVIDER_PREFIX)]
+        timeout = to_int(getattr(owner, "timeout", 0), 0) or MAX_WAIT
+        wait_until = time.time() + min(MAX_WAIT, max(5, timeout - to_int(getattr(owner, "runtime", 0), 0) - 5))
+        while remaining_of():
+            if self._cancel.is_set() or getattr(owner, "canceled", False) or time.time() > wait_until:
+                log("gave up waiting for other providers: %s" % remaining_of(), "info")
+                return True  # no time left to scrape anyway
+            time.sleep(0.25)
+        found = self._others_found(owner)
+        log("other providers %s sources; %s" % (
+            "found" if found else "found no", "skipping archive.org" if found else "searching archive.org"), "info")
+        # the scrape budget starts now, not when we began waiting
+        self._deadline = time.time() + TOTAL_BUDGET
+        return found
 
     # ---- plumbing ----------------------------------------------------------
     def _start(self):
