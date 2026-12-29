@@ -1,9 +1,9 @@
 {
   "author": "Howarddj",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "name": "archiveScrapers",
-  "update_directory": "",
-  "remote_meta": "",
+  "update_directory": "https://raw.githubusercontent.com/Howarddj/archiveScrapers/main/dist/",
+  "remote_meta": "https://raw.githubusercontent.com/Howarddj/archiveScrapers/main/meta.json",
   "seren_version": "0.1.37",
   "services": []
 }

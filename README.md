@@ -42,9 +42,20 @@ providerModules/archiveScrapers/core.py     shared search and matching code
 ## Building the zip
 
 ```
-zip -r archiveScrapers-1.2.0.zip meta.json README.md LICENSE providers providerModules
+zip -r archiveScrapers-1.2.1.zip meta.json README.md LICENSE providers providerModules
 ```
 
 ## License
 
 MIT
+
+## Updating
+
+`meta.json` carries `remote_meta` and `update_directory`, so a package installed from a
+zip is still picked up by Prism's *Check for updates* (Tools > Providers). Prism compares
+the installed version with `meta.json` on `main` and downloads
+`dist/archiveScrapers-<version>.zip`.
+
+Releasing: bump `version` in `meta.json`, run `scripts/build.sh`, commit the new zip in
+`dist/` and push to `main`. Installs older than 1.2.1 have no update URL, so install 1.2.1
+once by hand; after that updates come through Prism.
